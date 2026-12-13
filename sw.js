@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so insplit works offline.
 // Bump VERSION whenever any file of the app changes.
-const VERSION = 'insplit-v2';
+const VERSION = 'insplit-v3';
 const ASSETS = [
   './',
   'index.html',
@@ -27,8 +27,19 @@ const ASSETS = [
   'icons/apple-touch-icon.png',
 ];
 
+// Every file is fetched fresh (bypassing the HTTP cache) and must be non-empty. If any file is
+// missing or empty (e.g. a broken deployment), installation fails and the previous version stays.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(ASSETS)));
+  event.waitUntil((async () => {
+    const responses = await Promise.all(ASSETS.map(async (url) => {
+      const res = await fetch(url, { cache: 'reload' });
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      if (!(await res.clone().arrayBuffer()).byteLength) throw new Error(`${url}: empty file`);
+      return [url, res];
+    }));
+    const cache = await caches.open(VERSION);
+    await Promise.all(responses.map(([url, res]) => cache.put(url, res)));
+  })());
 });
 
 self.addEventListener('activate', (event) => {
