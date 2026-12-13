@@ -31,7 +31,7 @@ npm start              # = python3 -m http.server 8080
 # open http://localhost:8080
 ```
 
-To install it on a phone, host the folder on any static HTTPS host (GitHub Pages, Netlify, your own server). Then use "Add to Home Screen" or "Install app".
+Live version: **https://davidotek.github.io/insplit/** (GitHub Pages, served from the `main` branch; `.nojekyll` disables Jekyll processing). On a phone, open it and use "Add to Home Screen" or "Install app". Any other static HTTPS host works too, since all paths are relative.
 
 ## Tests
 
@@ -116,3 +116,7 @@ tests/                  unit tests (node:test) and the optional e2e test
 - The PDF uses the built-in PDF fonts (Latin-1). Letters outside that set are transliterated (ł → l), emoji are left out, and other scripts appear as `?`. Embedding a Unicode font (pdf-lib + fontkit) would fix this, at about 1 MB more download.
 - An invoice has exactly one payer. If two people paid one bill together, enter it as two invoices.
 - iOS Safari can delete website data of apps that are not added to the Home Screen after 7 days without use. Install the app, or export a backup regularly.
+
+## License
+
+[MIT](LICENSE). The bundled [pdf-lib](https://pdf-lib.js.org) and the libraries inside it are MIT/0BSD licensed. See `js/vendor/THIRD_PARTY_NOTICES.md`.
