@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f766e"/>
+  <g id="receipt">
+    <path d="M136 116H250V404L231 392L212 404L193 392L174 404L155 392L136 404Z" fill="#fff"/>
+    <path d="M262 92H376V380L357 368L338 380L319 368L300 380L281 368L262 380Z" fill="#ccfbf1"/>
+    <g fill="#0f766e">
+      <rect x="160" y="168" width="66" height="16" rx="8"/>
+      <rect x="160" y="218" width="66" height="16" rx="8"/>
+      <rect x="160" y="268" width="40" height="16" rx="8"/>
+      <rect x="286" y="144" width="66" height="16" rx="8"/>
+      <rect x="286" y="194" width="66" height="16" rx="8"/>
+      <rect x="286" y="244" width="40" height="16" rx="8"/>
+    </g>
+  </g>
+</svg>
