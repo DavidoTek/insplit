@@ -5,7 +5,7 @@ Frontend only (HTML + CSS + JavaScript modules), no build step, no server, works
 
 ## Features
 
-- **Events**: create several events (name, description, currency, people). The last opened event is reopened when the app starts.
+- **Events**: create several events (name, description, currency, people, and who usually pays). The last opened event is reopened when the app starts.
 - **Event page**: every person with their sum and a **+** button that adds an invoice for that person. Tapping a name lists all of that person's invoices (individual and shared).
 - **Shared invoice**: one amount that is split evenly (e.g. a tip or shared dishes) between selected people, plus one amount field per person. The sum is shown live at the bottom.
 - **The four invoice types** come from one form:
@@ -15,9 +15,10 @@ Frontend only (HTML + CSS + JavaScript modules), no build step, no server, works
   | Evenly split | shared invoice, only the "Split evenly" amount |
   | Different amounts per person | shared invoice, only individual amounts |
   | Split + individual amounts | shared invoice, both |
+- **Who paid**: every invoice has a "Who paid?" drop-down, preselected with the event's default payer. The event page shows what each person paid, whether they owe money or get money back, and a **Settle up** list of who pays whom how much.
 - **Attachments**: take a photo or choose an image/PDF for any invoice. Photos are downscaled to at most 2000 px and stored as JPEG.
 - **All invoices**: list with a description shortened to 40 characters, the sum, and the people involved. Tap an invoice to edit or delete it.
-- **PDF report**: the event name and description, the sum per person, every invoice with how it was split, and an appendix with all photos and PDF pages. Shared via the system share sheet (Web Share API) or downloaded.
+- **PDF report**: the event name and description, the share, paid amount and balance per person, the settle-up payments, every invoice with its payer and how it was split, and an appendix with all photos and PDF pages. Shared via the system share sheet (Web Share API) or downloaded.
 - **Languages**: English and German, detected from the system language (can be changed in Settings).
 - **Backup**: export/import all data as one JSON file (Settings), e.g. to move to another device.
 
@@ -39,7 +40,7 @@ npm test               # unit tests (money logic, translations, offline cache li
 npm i && npm run test:e2e   # optional browser test with playwright-core (set CHROMIUM_PATH if needed)
 ```
 
-The e2e test runs the whole flow in a mobile viewport, in English (light theme) and German (dark theme). It creates an event, adds the different invoice types with a photo and a PDF, edits and deletes invoices, checks the discard-changes dialog, the PDF report, backup export/import and language switching.
+The e2e test runs the whole flow in a mobile viewport, in English (light theme) and German (dark theme). It creates an event with a default payer, adds the different invoice types with a photo and a PDF, checks the balances and settle-up payments, edits and deletes invoices, checks the discard-changes dialog, the PDF report, backup export/import and language switching.
 
 ## Design decisions
 
@@ -48,8 +49,8 @@ LocalStorage holds only about 5 MB of strings, and a few invoice photos would al
 
 | Store | Content |
 |---|---|
-| `events` | `{id, name, description, currency, people: [{id, name}], createdAt, updatedAt}` |
-| `invoices` | `{id, eventId, description, shared, splitAmong: [personId], amounts: {personId: amount}, attachments: [{id, name, type, size}], createdAt, updatedAt}` |
+| `events` | `{id, name, description, currency, people: [{id, name}], defaultPayer, createdAt, updatedAt}` |
+| `invoices` | `{id, eventId, description, paidBy, shared, splitAmong: [personId], amounts: {personId: amount}, attachments: [{id, name, type, size}], createdAt, updatedAt}` |
 | `files` | `{id, eventId, invoiceId, name, type, blob}`, kept separate so lists never load images |
 
 ### Money
@@ -57,7 +58,12 @@ LocalStorage holds only about 5 MB of strings, and a few invoice photos would al
 - An invoice is `shared` (split evenly between `splitAmong`) plus `amounts` per person. A person's share is their amount plus their part of the split. When the split doesn't divide exactly, the leftover cents go to the first people in event order, so the parts always add up to the invoice total.
 - Input accepts `12,50`, `12.50`, `1.234,56`, `1,234.56` and sums like `4,50+3`.
 - The currency is chosen per event and locked once invoices exist, because a currency can have a different number of decimals (e.g. JPY has none).
-- A person who still has a share in an invoice can't be removed (rename instead).
+- A person who paid an invoice or still has a share in one can't be removed (rename instead).
+
+### Who paid & settling up
+- `paidBy` is a person id or empty ("Not specified"). New invoices preselect the event's `defaultPayer`.
+- **Balance** = what a person paid − their share. Only invoices with a payer count, so the balances always add up to zero. Invoices without a payer are mentioned in a note.
+- **Settle up** (`settle()` in `money.js`): the biggest debtor pays the biggest creditor, repeated until everybody is even. This needs at most one payment fewer than there are people, and the result is stable (ties follow the people order).
 
 ### Navigation
 Hash routes (`#/e/<event>/p/<person>/new` …) with real `history` entries. The in-app back button and the Android back gesture behave the same. Forms ask before discarding unsaved changes, both on the back button and on the back gesture.
@@ -108,5 +114,5 @@ tests/                  unit tests (node:test) and the optional e2e test
 ## Known limitations
 
 - The PDF uses the built-in PDF fonts (Latin-1). Letters outside that set are transliterated (ł → l), emoji are left out, and other scripts appear as `?`. Embedding a Unicode font (pdf-lib + fontkit) would fix this, at about 1 MB more download.
-- There is no "who paid" tracking or settle-up ("Ben owes Anna 12 €"). The report shows how much each person consumed. This could be added with a `paidBy` field per invoice.
+- An invoice has exactly one payer. If two people paid one bill together, enter it as two invoices.
 - iOS Safari can delete website data of apps that are not added to the Home Screen after 7 days without use. Install the app, or export a backup regularly.

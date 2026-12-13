@@ -1,12 +1,28 @@
 // Event page, person page (invoices of one person) and list of all invoices.
 import { t, formatDate } from '../i18n.js';
-import { invoiceTotal, personTotals, invoiceShares, invoiceKind, involvedPeople } from '../money.js';
+import { invoiceTotal, personTotals, invoiceShares, invoiceKind, involvedPeople, balances, settle } from '../money.js';
 import * as db from '../db.js';
 import { el, icon, toast, promptDialog, openDialog, truncate, downloadBlob, slugify } from '../ui.js';
 import { refresh } from '../nav.js';
 import { page, emptyState, money, iconLink, iconButton, invoiceTitle, personName, eventPath } from './common.js';
 
 const DESC_MAX = 40; // characters of the description shown in invoice lists
+
+/** True if at least one invoice has a payer who belongs to the event. */
+const tracksPayers = (event, invoices) => invoices.some((inv) => event.people.some((p) => p.id === inv.paidBy));
+
+/** "paid $90.00 · gets back $65.00" */
+function balanceText(bal, id, cur) {
+  const b = bal.balance[id];
+  const state = b > 0 ? t('balance_gets', { amount: money(b, cur) })
+    : b < 0 ? t('balance_owes', { amount: money(-b, cur) }) : t('balance_even');
+  return `${t('paid_amount', { amount: money(bal.paid[id], cur) })} · ${state}`;
+}
+
+function payerMeta(event, inv) {
+  const payer = event.people.find((p) => p.id === inv.paidBy);
+  return payer ? t('paid_by', { name: payer.name }) : null;
+}
 
 async function loadEvent(eid) {
   const event = await db.getEvent(eid);
@@ -33,6 +49,9 @@ export async function viewEvent({ eid }) {
   const totals = personTotals(event.people, invoices);
   const total = invoices.reduce((s, inv) => s + invoiceTotal(inv), 0);
   const hasPeople = event.people.length > 0;
+  const cur = event.currency;
+  const withPayers = tracksPayers(event, invoices);
+  const bal = balances(event.people, invoices);
 
   async function addPerson() {
     const name = await promptDialog({ title: t('add_person'), label: t('person_placeholder'), ok: t('add_person'), validate: nameValidator(event) });
@@ -55,13 +74,44 @@ export async function viewEvent({ eid }) {
     el('span', { class: 'summary-meta' }, `${t('persons_count', { n: event.people.length })} · ${t('invoices_count', { n: invoices.length })}`));
 
   const people = hasPeople
-    ? el('ul', { class: 'person-list', 'aria-label': t('people') }, event.people.map((p) =>
-      el('li', { class: 'person-row' },
-        el('a', { class: 'person-link', href: `${base}/p/${encodeURIComponent(p.id)}`, 'aria-label': `${p.name}, ${money(totals[p.id], event.currency)}. ${t('invoices_of', { name: p.name })}` },
-          el('span', { class: 'person-name' }, p.name),
-          el('span', { class: 'person-sum' }, money(totals[p.id], event.currency))),
-        el('a', { class: 'icon-btn add-btn', href: `${base}/p/${encodeURIComponent(p.id)}/new`, 'aria-label': t('add_invoice_for', { name: p.name }), title: t('add_invoice_for', { name: p.name }) }, icon('plus')))))
+    ? el('ul', { class: 'person-list', 'aria-label': t('people') }, event.people.map((p) => {
+      const balanceLine = withPayers ? balanceText(bal, p.id, cur) : null;
+      const b = bal.balance[p.id];
+      return el('li', { class: 'person-row' },
+        // The accessible name is the visible text; hidden separators make it read well.
+        el('a', { class: 'person-link', href: `${base}/p/${encodeURIComponent(p.id)}` },
+          el('span', { class: 'person-info' },
+            el('span', { class: 'person-name' }, p.name),
+            balanceLine ? el('span', { class: 'sr-only' }, ', ') : null,
+            balanceLine ? el('span', { class: `person-balance${b > 0 ? ' is-plus' : b < 0 ? ' is-minus' : ''}` }, balanceLine) : null),
+          el('span', { class: 'sr-only' }, `, ${t('total')}: `),
+          el('span', { class: 'person-sum' }, money(totals[p.id], cur))),
+        el('a', { class: 'icon-btn add-btn', href: `${base}/p/${encodeURIComponent(p.id)}/new`, 'aria-label': t('add_invoice_for', { name: p.name }), title: t('add_invoice_for', { name: p.name }) }, icon('plus')));
+    }))
     : emptyState(t('no_people'), t('no_people_hint'));
+
+  // Settle up: who pays whom so that everybody is even.
+  let settlement = null;
+  if (withPayers) {
+    const transfers = settle(bal.balance, event.people.map((p) => p.id));
+    settlement = [
+      el('h2', { class: 'section-title' }, t('settle_up')),
+      el('div', { class: 'card settle-card' },
+        transfers.length
+          ? [el('p', { class: 'muted small' }, t('settle_hint')),
+            el('ul', { class: 'settle-list' }, transfers.map((tr) => {
+              const from = personName(event, tr.from);
+              const to = personName(event, tr.to);
+              const amount = money(tr.amount, cur);
+              return el('li', { class: 'settle-row' },
+                el('span', { class: 'sr-only' }, t('settle_transfer_label', { from, to, amount })),
+                el('span', { class: 'settle-names', 'aria-hidden': 'true' }, t('settle_transfer', { from, to })),
+                el('span', { class: 'settle-amount', 'aria-hidden': 'true' }, amount));
+            }))]
+          : el('p', {}, t('settle_none')),
+        bal.unpaid ? el('p', { class: 'muted small' }, t('unpaid_hint', { n: bal.unpaid })) : null),
+    ];
+  }
 
   return {
     title: event.name,
@@ -76,6 +126,7 @@ export async function viewEvent({ eid }) {
         el('h2', { class: 'section-title' }, t('people')),
         people,
         el('button', { type: 'button', class: 'btn btn-secondary btn-block', onclick: addPerson }, icon('userPlus'), t('add_person')),
+        settlement,
       ],
     }),
   };
@@ -109,7 +160,7 @@ export async function viewPerson({ eid, pid }) {
 
   const mine = invoices
     .map((inv) => ({ inv, share: invoiceShares(inv, order)[pid] || 0 }))
-    .filter((x) => x.share > 0)
+    .filter((x) => x.share > 0 || x.inv.paidBy === pid)
     .sort((a, b) => newestFirst(a.inv, b.inv));
   const total = mine.reduce((s, x) => s + x.share, 0);
 
@@ -132,7 +183,10 @@ export async function viewPerson({ eid, pid }) {
         el('div', { class: 'summary' },
           el('span', { class: 'summary-label' }, t('total')),
           el('span', { class: 'summary-amount' }, money(total, event.currency)),
-          el('span', { class: 'summary-meta' }, t('invoices_count', { n: mine.length }))),
+          el('span', { class: 'summary-meta' }, [
+            t('invoices_count', { n: mine.length }),
+            tracksPayers(event, invoices) ? ` · ${balanceText(balances(event.people, invoices), pid, event.currency)}` : '',
+          ].join(''))),
         el('a', { class: 'btn btn-primary btn-block', href: `${base}/new` }, icon('plus'), t('add_invoice_for', { name: person.name })),
         el('h2', { class: 'section-title' }, t('invoices_of', { name: person.name })),
         mine.length
@@ -141,6 +195,7 @@ export async function viewPerson({ eid, pid }) {
             meta: [
               invoiceKind(inv) === 'individual' ? t('kind_individual') : t('kind_shared', { amount: money(invoiceTotal(inv), event.currency) }),
               ' · ', formatDate(inv.createdAt),
+              payerMeta(event, inv) ? ` · ${payerMeta(event, inv)}` : '',
             ],
           })))
           : emptyState(t('no_invoices_person', { name: person.name })),
@@ -173,7 +228,7 @@ export async function viewInvoices({ eid }) {
         sorted.length
           ? el('ul', { class: 'invoice-list', 'aria-label': t('all_invoices') }, sorted.map((inv) => invoiceRow(event, inv, {
             amount: invoiceTotal(inv),
-            meta: involvedPeople(inv, order).map((id) => personName(event, id)).join(', '),
+            meta: [involvedPeople(inv, order).map((id) => personName(event, id)).join(', '), payerMeta(event, inv)].filter(Boolean).join(' · '),
           })))
           : emptyState(t('no_invoices'), t('no_invoices_hint')),
       ],

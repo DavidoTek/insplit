@@ -75,6 +75,13 @@ function invoiceForm(event, invoice, { mode, person }) {
     id: descId, type: 'text', class: 'input', value: inv.description, autocomplete: 'off', enterkeyhint: 'next',
     placeholder: t(mode === 'individual' ? 'description_placeholder_individual' : 'description_placeholder_shared'),
   });
+  // Who paid: the invoice's payer, or the event's default for new invoices.
+  const knownPayer = (id) => (event.people.some((p) => p.id === id) ? id : '');
+  const payerId = nextId('f');
+  const payerSelect = el('select', { id: payerId, class: 'input' },
+    el('option', { value: '' }, t('payer_none')),
+    event.people.map((p) => el('option', { value: p.id }, p.name)));
+  payerSelect.value = knownPayer(isNew ? event.defaultPayer : inv.paidBy);
   const files = attachmentEditor(inv.attachments || []);
   const formError = el('p', { class: 'field-error', role: 'alert' });
   let fields; // amount fields
@@ -177,7 +184,7 @@ function invoiceForm(event, invoice, { mode, person }) {
     ];
   }
 
-  const snapshot = () => JSON.stringify([descInput.value, fields.map((f) => f.input.value),
+  const snapshot = () => JSON.stringify([descInput.value, payerSelect.value, fields.map((f) => f.input.value),
     [...form.querySelectorAll('.chip-input')].map((c) => c.checked)]);
 
   async function save() {
@@ -185,7 +192,7 @@ function invoiceForm(event, invoice, { mode, person }) {
     const data = collect();
     if (!data) return;
     const { attachments, addFiles, removeFileIds } = files.result();
-    const toSave = { ...inv, ...data, description: descInput.value.trim(), attachments };
+    const toSave = { ...inv, ...data, description: descInput.value.trim(), paidBy: payerSelect.value || null, attachments };
     try {
       await db.saveInvoice(toSave, { addFiles, removeFileIds });
     } catch (err) {
@@ -211,6 +218,7 @@ function invoiceForm(event, invoice, { mode, person }) {
     onsubmit: (e) => { e.preventDefault(); save(); },
   },
   el('div', { class: 'field' }, el('label', { for: descId, class: 'label' }, t('description')), descInput),
+  el('div', { class: 'field' }, el('label', { for: payerId, class: 'label' }, t('who_paid')), payerSelect),
   content,
   formError,
   files.node);

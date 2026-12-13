@@ -1,6 +1,6 @@
 // Service worker: caches the app shell so insplit works offline.
 // Bump VERSION whenever any file of the app changes.
-const VERSION = 'insplit-v1';
+const VERSION = 'insplit-v2';
 const ASSETS = [
   './',
   'index.html',

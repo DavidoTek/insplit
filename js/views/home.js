@@ -74,18 +74,19 @@ export async function viewEventForm({ eid }) {
   let event;
   let invoices = [];
   if (isNew) {
-    event = { id: db.uid(), name: '', description: '', currency: defaultCurrency(), people: [], createdAt: Date.now() };
+    event = { id: db.uid(), name: '', description: '', currency: defaultCurrency(), people: [], defaultPayer: '', createdAt: Date.now() };
   } else {
     event = await db.getEvent(eid);
     if (!event) return { redirect: '/', notFound: true };
     invoices = await db.listInvoices(eid);
   }
 
-  // People with a non-zero share in any invoice can't be removed.
+  // People who paid an invoice or have a share in one can't be removed.
   const order = event.people.map((p) => p.id);
   const locked = new Set();
   for (const inv of invoices) {
     for (const [id, v] of Object.entries(invoiceShares(inv, order))) if (v > 0) locked.add(id);
+    if (inv.paidBy) locked.add(inv.paidBy);
   }
 
   const nameId = nextId('f');
@@ -108,6 +109,22 @@ export async function viewEventForm({ eid }) {
   const peopleList = el('ol', { class: 'people-inputs' });
   const peopleErr = el('p', { class: 'field-error', role: 'alert' });
 
+  // Default for "Who paid?": options follow the names typed above.
+  const payerId = nextId('f');
+  let payerValue = event.defaultPayer || '';
+  const payerSelect = el('select', {
+    id: payerId, class: 'input', 'aria-describedby': `${payerId}-hint`,
+    onchange: () => { payerValue = payerSelect.value; },
+  });
+  function renderPayerOptions() {
+    const named = rows.filter((r) => r.name.trim());
+    payerSelect.replaceChildren(
+      el('option', { value: '' }, t('payer_none')),
+      ...named.map((r) => el('option', { value: r.id }, r.name.trim())));
+    // Keep the choice even while its name is briefly empty during editing.
+    payerSelect.value = named.some((r) => r.id === payerValue) ? payerValue : '';
+  }
+
   function renderRows(focusIndex = -1) {
     peopleList.replaceChildren(...rows.map((row, i) => {
       const labelOf = () => row.name.trim() || t('person_n', { n: i + 1 });
@@ -121,6 +138,7 @@ export async function viewEventForm({ eid }) {
         'aria-label': t('person_n', { n: i + 1 }), enterkeyhint: i === rows.length - 1 ? 'done' : 'next',
         oninput: (e) => {
           row.name = e.target.value;
+          renderPayerOptions();
           const label = t('remove_person', { name: labelOf() });
           removeBtn.setAttribute('aria-label', label);
           removeBtn.title = label;
@@ -135,6 +153,7 @@ export async function viewEventForm({ eid }) {
       return el('li', { class: 'person-input-row' }, input, removeBtn);
     }));
     if (focusIndex >= 0) peopleList.querySelectorAll('input')[focusIndex]?.focus();
+    renderPayerOptions();
   }
   function addRow() {
     rows.push({ id: db.uid(), name: '' });
@@ -142,7 +161,7 @@ export async function viewEventForm({ eid }) {
   }
   renderRows();
 
-  const snapshot = () => JSON.stringify([nameInput.value, descInput.value, currencySelect.value, rows.map((r) => [r.id, r.name])]);
+  const snapshot = () => JSON.stringify([nameInput.value, descInput.value, currencySelect.value, payerValue, rows.map((r) => [r.id, r.name])]);
   const initial = snapshot();
   let saved = false;
 
@@ -178,7 +197,8 @@ export async function viewEventForm({ eid }) {
       }
     }
 
-    Object.assign(event, { name, description: descInput.value.trim(), currency: currencySelect.value, people });
+    const defaultPayer = people.some((p) => p.id === payerValue) ? payerValue : '';
+    Object.assign(event, { name, description: descInput.value.trim(), currency: currencySelect.value, people, defaultPayer });
     try {
       await db.saveEventWithInvoices(event, changed);
     } catch (err) {
@@ -218,6 +238,10 @@ export async function viewEventForm({ eid }) {
       peopleList,
       peopleErr,
       el('button', { type: 'button', class: 'btn btn-secondary', onclick: addRow }, icon('userPlus'), t('add_person'))),
+    el('div', { class: 'field' },
+      el('label', { for: payerId, class: 'label' }, t('default_payer')),
+      payerSelect,
+      el('p', { id: `${payerId}-hint`, class: 'muted small' }, t('default_payer_hint'))),
     isNew ? null : el('div', { class: 'danger-zone' },
       el('button', { type: 'button', class: 'btn btn-danger-outline', onclick: remove }, icon('trash'), t('delete_event'))),
     // Hidden submit so "Enter" in the name field saves.

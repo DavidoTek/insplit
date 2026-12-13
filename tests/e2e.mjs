@@ -52,6 +52,7 @@ async function newPage(locale, scheme = 'light') {
 const shot = (page, name) => page.screenshot({ path: `${SP}shots/${name}.png`, fullPage: false });
 const text = async (page, sel) => (await page.locator(sel).innerText()).replace(/\s+/g, ' ').trim();
 const sums = async (page) => Object.fromEntries(await page.locator('.person-row').evaluateAll((rows) => rows.map((r) => [r.querySelector('.person-name').textContent, r.querySelector('.person-sum').textContent])));
+const selected = (page, label) => page.getByLabel(label, { exact: true }).evaluate((s) => s.selectedOptions[0].textContent);
 const save = async (page) => { await page.locator('.bottombar').getByRole('button', { name: 'Save' }).click(); };
 
 // ---------------- English flow
@@ -67,6 +68,13 @@ await page.getByRole('textbox', { name: 'Person 1', exact: true }).fill('Anna');
 await page.getByRole('textbox', { name: 'Person 2', exact: true }).fill('Ben');
 await page.getByRole('textbox', { name: 'Person 2', exact: true }).press('Enter');
 await page.getByRole('textbox', { name: 'Person 3', exact: true }).fill('Carl');
+// default payer: options follow the typed names
+assert.deepEqual(await page.getByLabel('Who usually pays?').evaluate((s) => [...s.options].map((o) => o.textContent)), ['Not specified', 'Anna', 'Ben', 'Carl']);
+await page.getByLabel('Who usually pays?').selectOption({ label: 'Anna' });
+await page.getByRole('textbox', { name: 'Person 1', exact: true }).fill('');
+assert.equal(await selected(page, 'Who usually pays?'), 'Not specified');
+await page.getByRole('textbox', { name: 'Person 1', exact: true }).fill('Anna');
+assert.equal(await selected(page, 'Who usually pays?'), 'Anna'); // choice survives editing the name
 await shot(page, '02-new-event');
 await save(page);
 await page.locator('h1', { hasText: 'Ski trip 2027' }).waitFor();
@@ -77,6 +85,7 @@ await page.getByRole('link', { name: 'Add invoice for Anna' }).click();
 await page.locator('h1', { hasText: 'New invoice' }).waitFor();
 await page.getByLabel('Description').fill('Museum ticket');
 await page.getByLabel('Amount').fill('12,50');
+assert.equal(await selected(page, 'Who paid?'), 'Anna');
 await page.locator('input[type=file][multiple]').setInputFiles(PHOTO);
 await page.locator('.attachment').waitFor();
 await shot(page, '04-individual');
@@ -90,6 +99,8 @@ await page.getByLabel('Description').fill('Dinner at Luigi’s & Co — Ünïcö
 await page.getByRole('textbox', { name: 'Split evenly' }).fill('30');
 await page.getByRole('textbox', { name: 'Anna' }).fill('10');
 await page.getByRole('textbox', { name: 'Ben' }).fill('15,00');
+assert.equal(await selected(page, 'Who paid?'), 'Anna');
+await page.getByLabel('Who paid?').selectOption({ label: 'Ben' });
 await page.locator('input[type=file][multiple]').setInputFiles(SP + 'hotel.pdf');
 await page.locator('.attachment').waitFor();
 assert.equal(await text(page, '.footer-sum-amount'), '$55.00');
@@ -149,6 +160,12 @@ assert.equal(await page.locator('.invoice-row').count(), 2);
 await page.getByRole('button', { name: 'Back' }).click();
 await page.locator('h1', { hasText: 'Ski trip 2027' }).waitFor();
 assert.deepEqual(await sums(page), { Anna: '$32.50', Ben: '$25.00', Carl: '$10.00' });
+// who paid: Anna paid the museum (12.50), Ben the dinner (55)
+assert.deepEqual(await page.locator('.person-balance').allInnerTexts(), [
+  'paid $12.50 · owes $20.00', 'paid $55.00 · gets back $30.00', 'paid $0.00 · owes $10.00']);
+assert.deepEqual(await page.locator('.settle-row .sr-only').allInnerTexts(), ['Anna pays Ben $20.00', 'Carl pays Ben $10.00']);
+await page.locator('.settle-card').scrollIntoViewIfNeeded();
+await shot(page, '06b-settle-up');
 
 // person page + editing individual invoice
 await page.locator('.person-link', { hasText: 'Anna' }).click();
@@ -184,6 +201,7 @@ await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 await page.getByRole('link', { name: 'Edit event' }).click();
 await page.getByRole('button', { name: 'Remove Anna' }).click();
 await page.getByText('Anna is part of invoices').waitFor();
+assert.equal(await selected(page, 'Who usually pays?'), 'Anna');
 await page.getByRole('button', { name: 'Remove Dora' }).click();
 await shot(page, '11-edit-event');
 await save(page);
@@ -247,6 +265,9 @@ assert.equal(await de.locator('.card-link').count(), 2);
 await de.locator('.card-link', { hasText: 'Ski trip 2027' }).click();
 await de.locator('h1', { hasText: 'Ski trip 2027' }).waitFor();
 assert.deepEqual(Object.keys(await sums(de)), ['Anna', 'Ben', 'Carl']);
+assert.deepEqual((await de.locator('.settle-row .sr-only').allInnerTexts()).map((x) => x.replace(/\s/g, ' ')), ['Anna zahlt Ben 20,00 $', 'Carl zahlt Ben 10,00 $']);
+await de.locator('.settle-card').scrollIntoViewIfNeeded();
+await shot(de, '22b-de-settle-up');
 await de.getByRole('link', { name: 'Alle Rechnungen' }).click();
 await de.locator('.invoice-row', { hasText: 'Dinner' }).click();
 await de.locator('.attachment').waitFor();

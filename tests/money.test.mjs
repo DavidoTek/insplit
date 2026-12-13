@@ -106,3 +106,45 @@ test('formatting', () => {
     assert.equal(parseAmount(formatInput(v, 2, 'en-US')), v);
   }
 });
+
+test('balances: paid minus share, invoices without payer are ignored', async () => {
+  const { balances } = await import('../js/money.js');
+  const invoices = [
+    { shared: 9000, splitAmong: ['a', 'b', 'c'], amounts: {}, paidBy: 'a' }, // 30 each, a paid 90
+    { shared: 0, splitAmong: [], amounts: { b: 1200 }, paidBy: 'b' }, // b paid own 12
+    { shared: 0, splitAmong: [], amounts: { c: 500 }, paidBy: 'a' }, // a paid 5 for c
+    { shared: 0, splitAmong: [], amounts: { c: 999 } }, // no payer → ignored
+    { shared: 0, splitAmong: [], amounts: { c: 100 }, paidBy: 'gone' }, // unknown payer → ignored
+  ];
+  const r = balances(people, invoices);
+  assert.deepEqual(r.paid, { a: 9500, b: 1200, c: 0 });
+  assert.deepEqual(r.share, { a: 3000, b: 4200, c: 3500 });
+  assert.deepEqual(r.balance, { a: 6500, b: -3000, c: -3500 });
+  assert.equal(r.unpaid, 2);
+  assert.equal(Object.values(r.balance).reduce((s, v) => s + v, 0), 0);
+});
+
+test('settle: transfers clear all balances', async () => {
+  const { settle } = await import('../js/money.js');
+  assert.deepEqual(settle({ a: 6500, b: -3000, c: -3500 }, order), [
+    { from: 'c', to: 'a', amount: 3500 },
+    { from: 'b', to: 'a', amount: 3000 },
+  ]);
+  assert.deepEqual(settle({ a: 0, b: 0, c: 0 }, order), []);
+  assert.deepEqual(settle({}, order), []);
+  // random balances that sum to zero → at most n-1 transfers, all settled
+  for (let run = 0; run < 200; run++) {
+    const ids = Array.from({ length: 2 + (run % 7) }, (_, i) => 'p' + i);
+    const bal = Object.fromEntries(ids.map((id) => [id, Math.round(Math.random() * 20000) - 10000]));
+    bal[ids[0]] -= Object.values(bal).reduce((s, v) => s + v, 0);
+    const tr = settle(bal, ids);
+    assert.ok(tr.length <= ids.length - 1);
+    const after = { ...bal };
+    for (const { from, to, amount } of tr) {
+      assert.ok(amount > 0);
+      after[from] += amount;
+      after[to] -= amount;
+    }
+    assert.ok(Object.values(after).every((v) => v === 0));
+  }
+});

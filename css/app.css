@@ -15,6 +15,7 @@
   --danger: #b42318;
   --on-danger: #ffffff;
   --focus: #2563eb;
+  --plus: #0f6b34;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
   --radius: 14px;
   --radius-sm: 10px;
@@ -40,6 +41,7 @@
     --danger: #f97066;
     --on-danger: #2b0603;
     --focus: #93c5fd;
+    --plus: #6ee7a0;
     --shadow: none;
   }
 }
@@ -278,9 +280,21 @@ h1:focus, h1:focus-visible { outline: none; }
 }
 .person-link:hover { background: var(--surface-2); }
 .person-name { font-weight: 600; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.person-info { display: flex; flex-direction: column; min-width: 0; gap: 0.1rem; }
+.person-balance { font-size: 0.8rem; color: var(--muted); }
+.person-balance.is-plus { color: var(--plus); }
+.person-balance.is-minus { color: var(--danger); }
 .person-sum { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .add-btn { background: var(--tonal); color: var(--on-tonal); }
 .add-btn:hover { background: var(--primary); color: var(--on-primary); }
+
+/* settle up */
+.settle-card { padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.settle-list { list-style: none; margin: 0; padding: 0; }
+.settle-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.45rem 0; font-weight: 600; }
+.settle-row + .settle-row { border-top: 1px solid var(--border); }
+.settle-names { overflow-wrap: anywhere; }
+.settle-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* invoice lists */
 .invoice-row {

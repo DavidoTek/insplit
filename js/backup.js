@@ -42,6 +42,7 @@ function validate(data) {
   }
   for (const inv of data.invoices) {
     if (typeof inv.id !== 'string' || !ids.has(inv.eventId) || typeof inv.amounts !== 'object' || !Number.isSafeInteger(inv.shared ?? 0)) return false;
+    if (inv.paidBy != null && typeof inv.paidBy !== 'string') return false;
   }
   return data.files.every((f) => typeof f.id === 'string' && ids.has(f.eventId) && typeof f.data === 'string');
 }

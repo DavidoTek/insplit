@@ -173,3 +173,47 @@ export function involvedPeople(inv, personOrder) {
   const shares = invoiceShares(inv, personOrder);
   return personOrder.filter((id) => shares[id] > 0);
 }
+
+/**
+ * Who paid vs. who consumed. Only invoices with a known payer (a person of the event)
+ * are counted, so the balances always add up to zero.
+ * Returns { paid, share, balance } (per person id) and unpaid (number of invoices without payer).
+ * balance > 0: the person gets money back; balance < 0: the person owes money.
+ */
+export function balances(people, invoices) {
+  const order = people.map((p) => p.id);
+  const zero = () => Object.fromEntries(order.map((id) => [id, 0]));
+  const paid = zero();
+  const share = zero();
+  let unpaid = 0;
+  for (const inv of invoices) {
+    if (!inv.paidBy || !(inv.paidBy in paid)) { unpaid++; continue; }
+    paid[inv.paidBy] += invoiceTotal(inv);
+    for (const [id, v] of Object.entries(invoiceShares(inv, order))) if (id in share) share[id] += v;
+  }
+  const balance = Object.fromEntries(order.map((id) => [id, paid[id] - share[id]]));
+  return { paid, share, balance, unpaid };
+}
+
+/**
+ * Transfers that settle all balances: [{from, to, amount}].
+ * Greedy: the biggest debtor pays the biggest creditor, which needs at most n-1 transfers.
+ * Ties keep the event's people order, so the result is stable.
+ */
+export function settle(balance, personOrder) {
+  const byAmount = (list) => list.sort((a, b) => b.amount - a.amount || a.idx - b.idx);
+  const debtors = byAmount(personOrder.map((id, idx) => ({ id, idx, amount: -(balance[id] || 0) })).filter((x) => x.amount > 0));
+  const creditors = byAmount(personOrder.map((id, idx) => ({ id, idx, amount: balance[id] || 0 })).filter((x) => x.amount > 0));
+  const transfers = [];
+  let i = 0;
+  let j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const amount = Math.min(debtors[i].amount, creditors[j].amount);
+    transfers.push({ from: debtors[i].id, to: creditors[j].id, amount });
+    debtors[i].amount -= amount;
+    creditors[j].amount -= amount;
+    if (!debtors[i].amount) i++;
+    if (!creditors[j].amount) j++;
+  }
+  return transfers;
+}

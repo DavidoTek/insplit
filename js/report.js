@@ -3,7 +3,7 @@
 // details, and an appendix with all invoice photos and PDF pages.
 import { PDFDocument, StandardFonts, rgb, degrees } from './vendor/pdf-lib.esm.min.js';
 import { t, formatDate, getLang, getLocale } from './i18n.js';
-import { invoiceShares, invoiceTotal, invoiceKind, splitEven, involvedPeople, formatMoney } from './money.js';
+import { invoiceShares, invoiceTotal, invoiceKind, splitEven, involvedPeople, formatMoney, balances, settle } from './money.js';
 import { getFile } from './db.js';
 import { invoiceTitle, personName } from './views/common.js';
 
@@ -22,6 +22,7 @@ const C = {
   primary: rgb(0.06, 0.46, 0.43),
   rule: rgb(0.85, 0.87, 0.89),
   band: rgb(0.94, 0.97, 0.96),
+  minus: rgb(0.7, 0.14, 0.09),
 };
 
 class Writer {
@@ -226,15 +227,64 @@ export async function createReport(event, invoices) {
   for (const inv of list) for (const [id, v] of Object.entries(invoiceShares(inv, order))) totals[id] = (totals[id] || 0) + v;
   const grand = list.reduce((s, inv) => s + invoiceTotal(inv), 0);
 
+  const bal = balances(event.people, list);
+  const withPayers = list.some((inv) => order.includes(inv.paidBy));
+  const signed = (v) => (v > 0 ? `+${money(v)}` : v < 0 ? `-${money(-v)}` : money(0));
+
   w.heading(t('report_summary'));
-  const amountCol = { x: W - M - 140, width: 140, align: 'right' };
-  w.row([{ text: t('report_person'), x: M, width: CW - 150, color: C.muted, bold: true }, { ...amountCol, text: t('amount'), color: C.muted, bold: true }], { size: 9 });
-  for (const p of event.people) {
-    w.row([{ text: p.name, x: M, width: CW - 150 }, { ...amountCol, text: money(totals[p.id]) }], { size: 11 });
+  if (!withPayers) {
+    const amountCol = { x: W - M - 140, width: 140, align: 'right' };
+    w.row([{ text: t('report_person'), x: M, width: CW - 150, color: C.muted, bold: true }, { ...amountCol, text: t('report_share'), color: C.muted, bold: true }], { size: 9 });
+    for (const p of event.people) {
+      w.row([{ text: p.name, x: M, width: CW - 150 }, { ...amountCol, text: money(totals[p.id]) }], { size: 11 });
+    }
+    w.y -= 2;
+    w.rule(C.text, 1);
+    w.row([{ text: t('total'), x: M, width: CW - 150, bold: true }, { ...amountCol, text: money(grand), bold: true }], { size: 12 });
+  } else {
+    // Person | Share | Paid | Balance
+    const col = (i) => ({ x: W - M - (3 - i) * 110 + 6, width: 104, align: 'right' }); // right edges at W - M
+    const nameCol = { x: M, width: CW - 3 * 110 - 8 };
+    w.row([
+      { ...nameCol, text: t('report_person'), color: C.muted, bold: true },
+      { ...col(0), text: t('report_share'), color: C.muted, bold: true },
+      { ...col(1), text: t('report_paid'), color: C.muted, bold: true },
+      { ...col(2), text: t('report_balance'), color: C.muted, bold: true },
+    ], { size: 9 });
+    for (const p of event.people) {
+      const b = bal.balance[p.id];
+      w.row([
+        { ...nameCol, text: p.name },
+        { ...col(0), text: money(totals[p.id]) },
+        { ...col(1), text: money(bal.paid[p.id]) },
+        { ...col(2), text: signed(b), bold: true, color: b < 0 ? C.minus : b > 0 ? C.primary : C.text },
+      ], { size: 11 });
+    }
+    w.y -= 2;
+    w.rule(C.text, 1);
+    w.row([
+      { ...nameCol, text: t('total'), bold: true },
+      { ...col(0), text: money(grand), bold: true },
+      { ...col(1), text: money(Object.values(bal.paid).reduce((a, v) => a + v, 0)), bold: true },
+    ], { size: 12 });
+
+    // ---- settle up
+    const transfers = settle(bal.balance, order);
+    w.heading(t('settle_up'));
+    if (transfers.length) {
+      for (const tr of transfers) {
+        w.row([
+          { x: M, width: 130, text: personName(event, tr.from), bold: true },
+          { x: M + 136, width: 56, text: t('report_settle_pays'), color: C.muted },
+          { x: M + 198, width: CW - 198 - 116, text: personName(event, tr.to), bold: true },
+          { ...col(2), text: money(tr.amount), bold: true },
+        ], { size: 11 });
+      }
+    } else {
+      w.paragraph(t('settle_none'), { size: 11 });
+    }
+    if (bal.unpaid) { w.y -= 4; w.paragraph(t('unpaid_hint', { n: bal.unpaid }), { size: 9, color: C.muted }); }
   }
-  w.y -= 2;
-  w.rule(C.text, 1);
-  w.row([{ text: t('total'), x: M, width: CW - 150, bold: true }, { ...amountCol, text: money(grand), bold: true }], { size: 12 });
 
   // ---- invoices
   if (list.length) {
@@ -262,6 +312,7 @@ export async function createReport(event, invoices) {
       });
       w.y -= 4;
       const meta = [formatDate(inv.createdAt)];
+      if (order.includes(inv.paidBy)) meta.push(t('report_paid_by', { name: personName(event, inv.paidBy) }));
       if (kind === 'individual') meta.push(t('report_individual_for', { name: personName(event, people[0]) }));
       if (myRefs.length) meta.push(t('report_attachment_ref', { refs: myRefs.join(', ') }));
       w.paragraph(meta.join('  ·  '), { size: 9, color: C.muted });
